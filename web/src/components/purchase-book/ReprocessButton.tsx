@@ -51,8 +51,6 @@ const MAX_PAGES = 200;
 interface ReprocessButtonProps {
   /** Cuenta actualmente filtrada, para acotar el reprocesamiento. */
   accountId?: string;
-  /** Mes filtrado (`YYYY-MM`), si lo hay. */
-  month?: string;
   onFinished: () => void;
 }
 
@@ -62,8 +60,13 @@ interface ReprocessButtonProps {
  * El endpoint responde por páginas con un cursor, así que el botón itera hasta
  * agotarlas. No toca el buzón ni el estado de sincronización: solo vuelve a
  * leer archivos ya descargados, así que repetirlo es seguro.
+ *
+ * No recibe el mes del libro: el libro filtra por fecha de emisión y el
+ * endpoint por mes de recepción del correo, así que el mismo "2026-11" no
+ * selecciona los mismos documentos. Un archivo pendiente todavía no tiene fecha
+ * de emisión leída, de modo que no hay forma de acotarlo por ella.
  */
-export function ReprocessButton({ accountId, month, onFinished }: ReprocessButtonProps) {
+export function ReprocessButton({ accountId, onFinished }: ReprocessButtonProps) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ReprocessMode>('missing');
   const [running, setRunning] = useState(false);
@@ -80,7 +83,6 @@ export function ReprocessButton({ accountId, month, onFinished }: ReprocessButto
       do {
         const body: ReprocessInput = { mode };
         if (accountId) body.accountId = accountId;
-        if (month) body.month = month;
         if (cursor) body.cursor = cursor;
 
         const response: { data: ReprocessResult } = await apiPost<{ data: ReprocessResult }>(
@@ -145,13 +147,13 @@ export function ReprocessButton({ accountId, month, onFinished }: ReprocessButto
             </SelectContent>
           </Select>
           {selected && <p className="text-xs text-muted-foreground">{selected.description}</p>}
-          {(accountId || month) && (
-            <p className="text-xs text-muted-foreground">
-              Se aplicará solo a {accountId ? 'la cuenta' : ''}
-              {accountId && month ? ' y ' : ''}
-              {month ? `el período ${month}` : ''} del filtro actual.
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            {accountId
+              ? 'Se aplicará solo a la cuenta del filtro actual, en todos los períodos.'
+              : 'Se aplicará a todas las cuentas, en todos los períodos.'}{' '}
+            El mes del filtro no se usa: un archivo pendiente todavía no tiene fecha de emisión
+            leída.
+          </p>
         </div>
 
         <AlertDialogFooter>

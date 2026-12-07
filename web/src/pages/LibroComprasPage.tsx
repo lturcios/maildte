@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { LayersIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -8,11 +8,15 @@ import { formatDateOnly, formatMoney } from '@/lib/format';
 import { describeSupplierId, resolveEffectiveClassification } from '@/lib/anexo-classification';
 import {
   ALL,
+  anexoNarrowingFilters,
   buildFiltersQuery,
   CLASSIFICATION_OPTIONS,
   countActiveFilters,
   DEFAULT_FILTERS,
+  LIBRO_COMPRAS_PATH,
+  parseFiltersQuery,
   SIN_ACTIVIDAD,
+  withoutNarrowingFilters,
 } from '@/lib/purchase-book-filters';
 import type { Filters } from '@/lib/purchase-book-filters';
 import { useAccounts } from '@/hooks/useAccounts';
@@ -79,9 +83,17 @@ export function LibroComprasPage() {
   const receptores = useDtePartiesStore((state) => state.byRole.RECEPTOR.parties);
   const fetchParties = useDtePartiesStore((state) => state.fetchParties);
 
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  /**
+   * Los filtros arrancan desde la URL y se escriben de vuelta en ella (efecto
+   * de más abajo). Así sobreviven a ir a "Clasificación por receptor" y volver
+   * —el camino normal para resolver compras sin clasificar— y a recargar.
+   * La URL se lee una sola vez: después manda el estado local.
+   */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialFilters] = useState(() => parseFiltersQuery(searchParams));
+  const [filters, setFilters] = useState<Filters>(initialFilters.filters);
+  const [searchInput, setSearchInput] = useState(initialFilters.search);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialFilters.search);
   const [page, setPage] = useState(1);
 
   const [documents, setDocuments] = useState<PurchaseDocumentListItem[]>([]);
@@ -159,6 +171,17 @@ export function LibroComprasPage() {
   );
 
   const filtersQuery = buildFiltersQuery(filters, debouncedSearch);
+
+  // `replace`: cada cambio de filtro no es una entrada de historial nueva, así
+  // "Atrás" sigue llevando a la pantalla anterior y no al filtro anterior.
+  useEffect(() => {
+    if (filtersQuery !== searchParams.toString()) {
+      setSearchParams(new URLSearchParams(filtersQuery), { replace: true });
+    }
+  }, [filtersQuery, searchParams, setSearchParams]);
+
+  /** Ruta de vuelta para las pantallas satélite: el libro con este filtro. */
+  const returnTo = filtersQuery ? `${LIBRO_COMPRAS_PATH}?${filtersQuery}` : LIBRO_COMPRAS_PATH;
 
   // Cualquier cambio de filtro vuelve a página 1. Se ajusta durante el render,
   // mismo patrón que CorreosPage, para no encadenar un setState tras el commit.
@@ -238,6 +261,12 @@ export function LibroComprasPage() {
     setSearchInput('');
   }
 
+  function clearNarrowingFilters() {
+    setFilters(withoutNarrowingFilters);
+    setSearchInput('');
+    setDebouncedSearch('');
+  }
+
   function refresh() {
     setReloadToken((token) => token + 1);
   }
@@ -260,22 +289,35 @@ export function LibroComprasPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/libro-compras/receptores"
+            state={{ returnTo }}
             className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium hover:bg-accent"
           >
             <SlidersHorizontalIcon className="size-4" aria-hidden="true" />
             Clasificación por receptor
           </Link>
-          <Link
-            to="/libro-compras/actividades"
-            className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium hover:bg-accent"
-          >
-            <LayersIcon className="size-4" aria-hidden="true" />
-            Actividades
-          </Link>
+          {/*
+            Solo ADMIN: todos los endpoints del módulo de actividades lo son, y
+            un MIEMBRO que entrara solo vería un error de permisos.
+          */}
+          {isAdmin && (
+            <Link
+              to="/libro-compras/actividades"
+              state={{ returnTo }}
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium hover:bg-accent"
+            >
+              <LayersIcon className="size-4" aria-hidden="true" />
+              Actividades
+            </Link>
+          )}
+          {/*
+            Sin el mes a propósito: el libro filtra por fecha de EMISIÓN y el
+            reprocesamiento por mes de RECEPCIÓN del correo (un JSON pendiente
+            todavía no tiene fecha de emisión leída). Pasarle el mes dejaba
+            afuera los DTE emitidos a fin de mes y recibidos el siguiente.
+          */}
           {isAdmin && (
             <ReprocessButton
               accountId={filters.accountId !== ALL ? filters.accountId : undefined}
-              month={filters.month || undefined}
               onFinished={refresh}
             />
           )}
@@ -407,7 +449,7 @@ export function LibroComprasPage() {
               activities.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   Este contribuyente no tiene catalogo todavia.{' '}
-                  <Link to="/libro-compras/actividades" className="underline">
+                  <Link to="/libro-compras/actividades" state={{ returnTo }} className="underline">
                     Sembralo desde sus compras
                   </Link>
                   .
@@ -482,12 +524,19 @@ export function LibroComprasPage() {
         onShowUnclassified={() =>
           setFilters((prev) => ({ ...prev, classification: 'unclassified' }))
         }
+        configureDefaults={
+          isAdmin && filters.receptorId !== ALL
+            ? { receptorId: filters.receptorId, returnTo }
+            : undefined
+        }
       />
 
       <ExportAnexoPanel
         filtersQuery={filtersQuery}
         summary={summary}
         receptorSelected={filters.receptorId !== ALL}
+        narrowingFilters={anexoNarrowingFilters(filters, debouncedSearch)}
+        onClearNarrowing={clearNarrowingFilters}
       />
 
       {/* Tabla en md+; cards en viewports chicos. */}
