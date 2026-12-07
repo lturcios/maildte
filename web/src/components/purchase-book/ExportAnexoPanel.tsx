@@ -13,9 +13,22 @@ interface ExportAnexoPanelProps {
   summary: PurchaseBookSummary | null;
   /** `true` cuando el filtro tiene un receptor concreto, no "todos". */
   receptorSelected: boolean;
+  /**
+   * Etiquetas de los filtros activos que dejan compras del período fuera del
+   * archivo (`anexoNarrowingFilters`). Vacío cuando solo hay receptor y período.
+   */
+  narrowingFilters: string[];
+  /** Quita esos filtros conservando receptor y período. */
+  onClearNarrowing: () => void;
 }
 
 type Format = 'csv' | 'xlsx';
+
+/** "A", "A y B", "A, B y C". */
+function joinLabels(labels: string[]): string {
+  if (labels.length <= 1) return labels.join('');
+  return `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}`;
+}
 
 /**
  * Descarga del Anexo 3 "Detalle de Compras" (Addendum 10, §9.2).
@@ -27,14 +40,30 @@ type Format = 'csv' | 'xlsx';
  *
  * Sin un receptor elegido no hay export posible: el Anexo 3 se presenta por
  * contribuyente y un archivo con varios receptores declararía compras ajenas.
+ *
+ * Un filtro de más (proveedor, búsqueda…) no se bloquea —el archivo parcial
+ * sirve para revisión interna—, pero se avisa: es un anexo válido para Hacienda
+ * e incompleto, y nada más lo delataría.
  */
 export function ExportAnexoPanel({
   filtersQuery,
   summary,
   receptorSelected,
+  narrowingFilters,
+  onClearNarrowing,
 }: ExportAnexoPanelProps) {
   const [downloading, setDownloading] = useState<Format | null>(null);
   const [allowUnclassified, setAllowUnclassified] = useState(false);
+
+  // La autorización de exportar con compras sin clasificar vale para el filtro
+  // en que se dio. Si siguiera marcada al cambiar de receptor o de mes, el
+  // siguiente anexo saldría con Q a T vacías sin que nadie lo decidiera. Se
+  // ajusta durante el render, mismo patrón que los filtros de la página.
+  const [lastFiltersQuery, setLastFiltersQuery] = useState(filtersQuery);
+  if (filtersQuery !== lastFiltersQuery) {
+    setLastFiltersQuery(filtersQuery);
+    setAllowUnclassified(false);
+  }
 
   const total = summary?.documentCount ?? 0;
   const unclassified = summary?.unclassifiedCount ?? 0;
@@ -81,6 +110,27 @@ export function ExportAnexoPanel({
               : `Se exportarán ${total} ${total === 1 ? 'compra' : 'compras'} del filtro activo.`}
         </p>
       </div>
+
+      {receptorSelected && narrowingFilters.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-col gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-amber-700 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300"
+        >
+          <p className="text-xs leading-snug">
+            El archivo no incluirá todas las compras del receptor en el período: lo recortan{' '}
+            {joinLabels(narrowingFilters)}.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-9 shrink-0"
+            onClick={onClearNarrowing}
+          >
+            Quitar esos filtros
+          </Button>
+        </div>
+      )}
 
       {unclassified > 0 && (
         <div className="flex items-start gap-2">

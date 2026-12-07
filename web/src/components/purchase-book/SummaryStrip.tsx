@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { AlertTriangleIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -10,6 +11,12 @@ interface SummaryStripProps {
   loading: boolean;
   /** Activa el filtro "sin clasificar" desde el aviso. */
   onShowUnclassified: () => void;
+  /**
+   * Receptor filtrado y ruta de vuelta al libro, para ofrecer el atajo a sus
+   * defaults Q-T. Solo se pasa con un receptor elegido y rol ADMIN: es la única
+   * combinación en que esa pantalla sirve para resolver el aviso.
+   */
+  configureDefaults?: { receptorId: string; returnTo: string };
 }
 
 interface Tile {
@@ -28,7 +35,12 @@ interface Tile {
  * El aviso de compras sin clasificar es accionable a propósito — es la causa
  * más común de que el export se rechace con 422.
  */
-export function SummaryStrip({ summary, loading, onShowUnclassified }: SummaryStripProps) {
+export function SummaryStrip({
+  summary,
+  loading,
+  onShowUnclassified,
+  configureDefaults,
+}: SummaryStripProps) {
   if (loading && !summary) {
     return (
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -94,6 +106,21 @@ export function SummaryStrip({ summary, loading, onShowUnclassified }: SummarySt
             <span className="underline underline-offset-4">Ver solo esas</span>
           </span>
         </button>
+      )}
+
+      {/*
+        Fuera del botón de arriba: un enlace dentro de un <button> es HTML
+        inválido. Definir los defaults del receptor resuelve de una vez casi
+        todas las compras del aviso, en vez de clasificarlas una por una.
+      */}
+      {summary.unclassifiedCount > 0 && configureDefaults && (
+        <Link
+          to={`/libro-compras/receptores?receptorId=${configureDefaults.receptorId}`}
+          state={{ returnTo: configureDefaults.returnTo }}
+          className="w-fit text-sm underline underline-offset-4 hover:text-foreground"
+        >
+          Configurar la clasificación por defecto de este receptor
+        </Link>
       )}
 
       {summary.jsonAttachmentsWithoutParse > 0 && (

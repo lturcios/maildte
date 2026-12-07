@@ -129,4 +129,20 @@ describe('ActividadesPage', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByTestId('seed-dialog')).not.toBeInTheDocument();
   });
+
+  it('vuelve al libro con los filtros con que se salió', () => {
+    const returnTo = `/libro-compras?receptorId=${RECEPTOR_ID}&month=2026-11`;
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/libro-compras/actividades', state: { returnTo } }]}
+      >
+        <ActividadesPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: /Volver al libro de compras/ })).toHaveAttribute(
+      'href',
+      returnTo,
+    );
+  });
 });

@@ -39,20 +39,34 @@ function renderPanel(
     summary?: PurchaseBookSummary | null;
     receptorSelected?: boolean;
     filtersQuery?: string;
+    narrowingFilters?: string[];
+    onClearNarrowing?: () => void;
   } = {},
 ) {
-  const {
-    summary = buildSummary(),
-    receptorSelected = true,
-    filtersQuery = FILTERS_QUERY,
-  } = options;
+  return render(<Panel {...options} />);
+}
 
-  return render(
+function Panel({
+  summary = buildSummary(),
+  receptorSelected = true,
+  filtersQuery = FILTERS_QUERY,
+  narrowingFilters = [],
+  onClearNarrowing = () => undefined,
+}: {
+  summary?: PurchaseBookSummary | null;
+  receptorSelected?: boolean;
+  filtersQuery?: string;
+  narrowingFilters?: string[];
+  onClearNarrowing?: () => void;
+}) {
+  return (
     <ExportAnexoPanel
       filtersQuery={filtersQuery}
       summary={summary}
       receptorSelected={receptorSelected}
-    />,
+      narrowingFilters={narrowingFilters}
+      onClearNarrowing={onClearNarrowing}
+    />
   );
 }
 
@@ -128,5 +142,55 @@ describe('ExportAnexoPanel', () => {
     expect(apiDownloadMock).toHaveBeenLastCalledWith(
       `/purchase-book/export?${FILTERS_QUERY}&format=xlsx&allowUnclassified=true`,
     );
+  });
+
+  it('desmarca "exportar aunque haya sin clasificar" al cambiar el filtro', async () => {
+    const user = userEvent.setup();
+    const summary = buildSummary({ documentCount: 12, unclassifiedCount: 3 });
+    const { rerender } = render(<Panel summary={summary} />);
+
+    await user.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('checkbox')).toBeChecked();
+
+    // Otro receptor: la decisión de exportar incompleto era para el anterior.
+    const otherQuery = 'receptorId=66666666-6666-6666-6666-666666666666&month=2026-05';
+    rerender(<Panel summary={summary} filtersQuery={otherQuery} />);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+
+    await user.click(csvButton());
+    await waitFor(() => {
+      expect(apiDownloadMock).toHaveBeenCalledTimes(1);
+    });
+    expect(apiDownloadMock).toHaveBeenLastCalledWith(
+      `/purchase-book/export?${otherQuery}&format=csv`,
+    );
+  });
+
+  it('avisa qué filtros recortan el anexo y ofrece quitarlos', async () => {
+    const user = userEvent.setup();
+    const onClearNarrowing = vi.fn();
+    renderPanel({ narrowingFilters: ['Proveedor (emisor)', 'Buscar'], onClearNarrowing });
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'El archivo no incluirá todas las compras del receptor en el período: lo recortan Proveedor (emisor) y Buscar.',
+    );
+    // Avisar no bloquea: el archivo parcial sigue sirviendo para revisión interna.
+    expect(csvButton()).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Quitar esos filtros' }));
+    expect(onClearNarrowing).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin filtros que recorten no muestra el aviso', () => {
+    renderPanel({ narrowingFilters: [] });
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Quitar esos filtros' })).not.toBeInTheDocument();
+  });
+
+  it('sin receptor no avisa de filtros: el export ya está bloqueado por otra razón', () => {
+    renderPanel({ receptorSelected: false, narrowingFilters: ['Buscar'] });
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

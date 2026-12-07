@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { ArrowLeftIcon, PlusIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/lib/api-client';
+import { readLibroReturnTo } from '@/lib/purchase-book-filters';
 import { useDtePartiesStore } from '@/stores/dte-parties-store';
 import { usePurchaseActivitiesStore } from '@/stores/purchase-activities-store';
 import type { PurchaseActivity, SupplierActivityDefault } from '@/types/domain';
@@ -67,6 +68,8 @@ export function ActividadesPage() {
   const [creando, setCreando] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [seedOpen, setSeedOpen] = useState(false);
+
+  const backTo = readLibroReturnTo(useLocation().state);
 
   useEffect(() => {
     void fetchParties('RECEPTOR');
@@ -136,7 +139,7 @@ export function ActividadesPage() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
         <Link
-          to="/libro-compras"
+          to={backTo}
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon className="size-4" aria-hidden="true" />

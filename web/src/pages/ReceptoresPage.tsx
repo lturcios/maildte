@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ArrowLeftIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/lib/api-client';
+import { readLibroReturnTo } from '@/lib/purchase-book-filters';
 import { useAuthStore } from '@/stores/auth-store';
 import { useDtePartiesStore } from '@/stores/dte-parties-store';
 import { usePurchaseBookCatalogsStore } from '@/stores/purchase-book-catalogs-store';
@@ -133,6 +134,19 @@ export function ReceptoresPage() {
 
   const [savingId, setSavingId] = useState<string | null>(null);
 
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const backTo = readLibroReturnTo(location.state);
+
+  /**
+   * El atajo del aviso de "sin clasificar" llega con `?receptorId=`: mostrar
+   * solo esa fila evita que el usuario busque a su cliente en una tabla de
+   * varios. Si el id no corresponde a ningún receptor se listan todos, nunca
+   * una tabla vacía.
+   */
+  const focused = receptores.find((party) => party.id === searchParams.get('receptorId')) ?? null;
+  const visibles = focused ? [focused] : receptores;
+
   useEffect(() => {
     void fetchParties('RECEPTOR');
     void fetchCatalogs();
@@ -164,7 +178,7 @@ export function ReceptoresPage() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
         <Link
-          to="/libro-compras"
+          to={backTo}
           className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon className="size-4" aria-hidden="true" />
@@ -180,6 +194,18 @@ export function ReceptoresPage() {
         {!canEdit && (
           <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
             Solo un administrador puede cambiar estos valores.
+          </p>
+        )}
+        {focused && (
+          <p className="text-sm text-muted-foreground">
+            Mostrando solo {focused.nombre}.{' '}
+            <Link
+              to="/libro-compras/receptores"
+              state={location.state}
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Ver todos los receptores
+            </Link>
           </p>
         )}
       </header>
@@ -216,7 +242,7 @@ export function ReceptoresPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                receptores.map((party) => (
+                visibles.map((party) => (
                   <TableRow key={party.id}>
                     <TableCell>
                       <span className="block font-medium">{party.nombre}</span>
@@ -254,7 +280,7 @@ export function ReceptoresPage() {
           </RecordCardEmpty>
         ) : (
           <RecordCardList>
-            {receptores.map((party) => (
+            {visibles.map((party) => (
               <RecordCard key={party.id}>
                 <RecordCardHeader
                   title={party.nombre}
